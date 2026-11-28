@@ -1,0 +1,100 @@
+name: JobPilot Azure VM daily power schedule
+
+on:
+  # GitHub cron uses UTC. These run at 06:45 and 10:15 Asia/Kolkata.
+  # Leave a generous morning window for the VM, n8n and database to start.
+  schedule:
+    - cron: '15 1 * * *'
+    - cron: '45 4 * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Start or deallocate the JobPilot VM
+        required: true
+        type: choice
+        options:
+          - start
+          - deallocate
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: jobpilot-azure-vm-power
+  cancel-in-progress: false
+
+jobs:
+  manage-vm:
+    # Keep Azure OIDC trust scoped to the default branch. The repository
+    # variable remains false until the Azure identity setup is complete.
+    if: github.ref == 'refs/heads/master' && vars.AZURE_VM_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate Azure configuration
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP AZURE_VM_NAME; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing GitHub Actions repository variable: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: Determine operation
+        id: operation
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            operation="$MANUAL_OPERATION"
+          else
+            case "$SCHEDULE" in
+              '15 1 * * *') operation='start' ;;
+              '45 4 * * *') operation='deallocate' ;;
+              *) echo "Unknown schedule: $SCHEDULE"; exit 1 ;;
+            esac
+          fi
+          echo "operation=$operation" >> "$GITHUB_OUTPUT"
+          echo "Will $operation the JobPilot VM."
+
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Apply VM operation
+        shell: bash
+        env:
+          OPERATION: ${{ steps.operation.outputs.operation }}
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            start)
+              az vm start --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+              ;;
+            deallocate)
+              az vm deallocate --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+              ;;
+            *)
+              echo "Unsupported operation: $OPERATION"
+              exit 1
+              ;;
+          esac
+          echo "VM operation completed: $OPERATION"
