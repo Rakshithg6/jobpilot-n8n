@@ -53,6 +53,8 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Allow the internal JS task runner extra time to connect on a small VM.
+      N8N_RUNNERS_GRANT_TOKEN_TTL: ${N8N_RUNNERS_GRANT_TOKEN_TTL:-300}
       # Lets a small VM cap the Node heap instead of being OOM-killed.
       NODE_OPTIONS: ${NODE_OPTIONS:-}
       # Keep executions for a while so you can inspect failures on the server.
