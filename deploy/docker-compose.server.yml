@@ -11,8 +11,9 @@ name: jobpilot
 #   - Oracle Cloud's default ingress allows SSH (22) and blocks everything else,
 #     so there is no firewall rule to add for n8n.
 #
-# Run from the project root:
-#   docker compose -f deploy/docker-compose.server.yml up -d
+# Run from the project root. Explicitly load its .env because this compose file
+# lives in deploy/:
+#   docker compose --env-file .env -f deploy/docker-compose.server.yml up -d
 
 services:
   postgres:
