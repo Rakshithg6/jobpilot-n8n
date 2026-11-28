@@ -26,9 +26,10 @@ concurrency:
 
 jobs:
   manage-vm:
-    # Keep Azure OIDC trust scoped to the default branch. The repository
-    # variable remains false until the Azure identity setup is complete.
-    if: github.ref == 'refs/heads/master' && vars.AZURE_VM_SCHEDULE_ENABLED == 'true'
+    # Keep Azure OIDC trust scoped to the default branch. Scheduled runs stay
+    # disabled until the repository variable is enabled; manual runs are allowed
+    # for controlled testing and VM setup.
+    if: github.ref == 'refs/heads/master' && (vars.AZURE_VM_SCHEDULE_ENABLED == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
