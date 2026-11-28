@@ -32,7 +32,8 @@ services:
       retries: 12
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    # Pin to the version used for the database export; upgrade deliberately later.
+    image: docker.n8n.io/n8nio/n8n:2.49.8
     restart: unless-stopped
     depends_on:
       postgres:
@@ -52,7 +53,6 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-      N8N_RUNNERS_ENABLED: "true"
       # Lets a small VM cap the Node heap instead of being OOM-killed.
       NODE_OPTIONS: ${NODE_OPTIONS:-}
       # Keep executions for a while so you can inspect failures on the server.
