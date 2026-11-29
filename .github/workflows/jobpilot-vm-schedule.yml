@@ -22,6 +22,7 @@ on:
           - deallocate
           - diagnose
           - install-selfstop
+          - test-selfstop
 
 permissions:
   id-token: write
@@ -86,7 +87,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Apply VM operation
-        if: steps.operation.outputs.operation != 'diagnose' && steps.operation.outputs.operation != 'install-selfstop'
+        if: steps.operation.outputs.operation != 'diagnose' && steps.operation.outputs.operation != 'install-selfstop' && steps.operation.outputs.operation != 'test-selfstop'
         shell: bash
         env:
           OPERATION: ${{ steps.operation.outputs.operation }}
@@ -220,3 +221,36 @@ jobs:
           az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
             --command-id RunShellScript --scripts @selfstop.sh \
             --query "value[0].message" --output tsv
+
+      - name: Test VM self-stop
+        if: steps.operation.outputs.operation == 'test-selfstop'
+        shell: bash
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          cat > test-selfstop.sh <<'SCRIPT'
+          systemctl start jobpilot-selfstop.service
+          sleep 2
+          cat /var/log/jobpilot-selfstop.log
+          SCRIPT
+          set +e
+          az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+            --command-id RunShellScript --scripts @test-selfstop.sh \
+            --query "value[0].message" --output tsv
+          invoke_status=$?
+          set -e
+          echo "run-command returned $invoke_status; checking Azure power state"
+          for attempt in $(seq 1 36); do
+            power=$(az vm get-instance-view --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+              --query "instanceView.statuses[?starts_with(code,'PowerState/')].displayStatus" --output tsv)
+            echo "Check $attempt: ${power:-unknown}"
+            if [[ "$power" == "VM deallocated" || "$power" == "VM stopped" ]]; then
+              echo "Verified self-stop: $power"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Self-stop did not deallocate the VM within six minutes."
+          exit 1
