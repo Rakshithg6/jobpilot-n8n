@@ -20,6 +20,7 @@ on:
         options:
           - start
           - deallocate
+          - diagnose
 
 permissions:
   id-token: write
@@ -84,6 +85,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Apply VM operation
+        if: steps.operation.outputs.operation != 'diagnose'
         shell: bash
         env:
           OPERATION: ${{ steps.operation.outputs.operation }}
@@ -118,8 +120,29 @@ jobs:
             --query "[0].virtualMachine.network.publicIpAddresses[0].ipAddress" --output tsv)
           echo "Power state: ${power:-unknown}"
           echo "Public IP:   ${ip:-none}"
+
+      - name: Run diagnostic inside the VM
+        if: steps.operation.outputs.operation == 'diagnose'
+        shell: bash
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          cat > diagnose.sh <<'SCRIPT'
+          set +e
+          echo "== egress address =="
+          curl -sS -m 15 https://api.ipify.org || echo "egress FAILED"
           echo
-          echo "Public IP resources in ${RESOURCE_GROUP}:"
-          az network public-ip list --resource-group "$RESOURCE_GROUP" \
-            --query "[].{name:name,sku:sku.name,allocation:publicIPAllocationMethod,address:ipAddress}" \
-            --output table
+          echo "== telegram reachability =="
+          curl -sS -m 15 -o /dev/null -w "telegram http=%{http_code}\n" https://api.telegram.org/
+          echo "== containers =="
+          docker ps --format '{{.Names}} {{.Status}}'
+          echo "== n8n health =="
+          curl -sS -m 20 -o /dev/null -w "n8n http=%{http_code}\n" http://127.0.0.1:5678/healthz
+          echo "== recent n8n log =="
+          docker logs jobpilot-n8n-1 --tail 25 2>&1
+          SCRIPT
+          az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+            --command-id RunShellScript --scripts @diagnose.sh \
+            --query "value[0].message" --output tsv
