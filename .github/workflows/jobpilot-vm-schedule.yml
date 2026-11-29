@@ -118,3 +118,8 @@ jobs:
             --query "[0].virtualMachine.network.publicIpAddresses[0].ipAddress" --output tsv)
           echo "Power state: ${power:-unknown}"
           echo "Public IP:   ${ip:-none}"
+          echo
+          echo "Public IP resources in ${RESOURCE_GROUP}:"
+          az network public-ip list --resource-group "$RESOURCE_GROUP" \
+            --query "[].{name:name,sku:sku.name,allocation:publicIPAllocationMethod,address:ipAddress}" \
+            --output table
