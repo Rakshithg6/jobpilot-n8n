@@ -1,11 +1,16 @@
 name: JobPilot Azure VM daily power schedule
 
 on:
-  # GitHub cron uses UTC. These run at 06:45 and 10:15 Asia/Kolkata.
-  # Leave a generous morning window for the VM, n8n and database to start.
+  # GitHub cron uses UTC. GitHub can delay or drop a scheduled run, so every
+  # start and stop is attempted several times. Repeating is safe: starting an
+  # already running VM and deallocating a stopped VM both succeed.
   schedule:
-    - cron: '15 1 * * *'
-    - cron: '45 4 * * *'
+    - cron: '15 1 * * *'   # 06:45 IST  start
+    - cron: '45 1 * * *'   # 07:15 IST  start retry
+    - cron: '15 2 * * *'   # 07:45 IST  start retry
+    - cron: '45 4 * * *'   # 10:15 IST  deallocate
+    - cron: '15 5 * * *'   # 10:45 IST  deallocate retry
+    - cron: '45 12 * * *'  # 18:15 IST  safety deallocate
   workflow_dispatch:
     inputs:
       operation:
@@ -63,8 +68,8 @@ jobs:
             operation="$MANUAL_OPERATION"
           else
             case "$SCHEDULE" in
-              '15 1 * * *') operation='start' ;;
-              '45 4 * * *') operation='deallocate' ;;
+              '15 1 * * *'|'45 1 * * *'|'15 2 * * *') operation='start' ;;
+              '45 4 * * *'|'15 5 * * *'|'45 12 * * *') operation='deallocate' ;;
               *) echo "Unknown schedule: $SCHEDULE"; exit 1 ;;
             esac
           fi
