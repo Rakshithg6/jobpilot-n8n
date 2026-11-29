@@ -10,7 +10,7 @@ on:
     - cron: '15 2 * * *'   # 07:45 IST  start retry
     - cron: '45 4 * * *'   # 10:15 IST  deallocate
     - cron: '15 5 * * *'   # 10:45 IST  deallocate retry
-    - cron: '45 12 * * *'  # 18:15 IST  safety deallocate
+    - cron: '0 6 * * *'    # 11:30 IST  safety deallocate
   workflow_dispatch:
     inputs:
       operation:
@@ -70,7 +70,7 @@ jobs:
           else
             case "$SCHEDULE" in
               '15 1 * * *'|'45 1 * * *'|'15 2 * * *') operation='start' ;;
-              '45 4 * * *'|'15 5 * * *'|'45 12 * * *') operation='deallocate' ;;
+              '45 4 * * *'|'15 5 * * *'|'0 6 * * *') operation='deallocate' ;;
               *) echo "Unknown schedule: $SCHEDULE"; exit 1 ;;
             esac
           fi
