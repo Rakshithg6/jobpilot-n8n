@@ -89,10 +89,21 @@ jobs:
         shell: bash
         env:
           OPERATION: ${{ steps.operation.outputs.operation }}
+          EVENT_NAME: ${{ github.event_name }}
           RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           VM_NAME: ${{ vars.AZURE_VM_NAME }}
         run: |
           set -euo pipefail
+          # GitHub can fire a scheduled run many hours late. A late "start"
+          # would resurrect the VM in the afternoon with no stop left to run,
+          # so scheduled starts are only honoured inside 06:30-09:00 IST.
+          if [[ "$OPERATION" == "start" && "$EVENT_NAME" != "workflow_dispatch" ]]; then
+            now=$(date -u +%H%M)
+            if (( 10#$now < 100 || 10#$now > 330 )); then
+              echo "Ignoring late scheduled start at ${now} UTC (outside the morning window)."
+              exit 0
+            fi
+          fi
           case "$OPERATION" in
             start)
               az vm start --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
