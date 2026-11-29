@@ -168,7 +168,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > selfstop.sh <<'SCRIPT'
-          set -euo pipefail
+          set -eu
           cat > /usr/local/bin/jobpilot-selfstop.sh <<'EOF'
           #!/bin/bash
           set -uo pipefail
