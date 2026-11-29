@@ -104,3 +104,17 @@ jobs:
               ;;
           esac
           echo "VM operation completed: $OPERATION"
+
+      - name: Show VM address
+        shell: bash
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          power=$(az vm get-instance-view --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+            --query "instanceView.statuses[?starts_with(code,'PowerState/')].displayStatus" --output tsv)
+          ip=$(az vm list-ip-addresses --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+            --query "[0].virtualMachine.network.publicIpAddresses[0].ipAddress" --output tsv)
+          echo "Power state: ${power:-unknown}"
+          echo "Public IP:   ${ip:-none}"
