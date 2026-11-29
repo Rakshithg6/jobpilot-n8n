@@ -21,6 +21,7 @@ on:
           - start
           - deallocate
           - diagnose
+          - install-selfstop
 
 permissions:
   id-token: write
@@ -85,7 +86,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Apply VM operation
-        if: steps.operation.outputs.operation != 'diagnose'
+        if: steps.operation.outputs.operation != 'diagnose' && steps.operation.outputs.operation != 'install-selfstop'
         shell: bash
         env:
           OPERATION: ${{ steps.operation.outputs.operation }}
@@ -156,4 +157,66 @@ jobs:
           SCRIPT
           az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
             --command-id RunShellScript --scripts @diagnose.sh \
+            --query "value[0].message" --output tsv
+
+      - name: Install self-stop timer inside the VM
+        if: steps.operation.outputs.operation == 'install-selfstop'
+        shell: bash
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          cat > selfstop.sh <<'SCRIPT'
+          set -euo pipefail
+          cat > /usr/local/bin/jobpilot-selfstop.sh <<'EOF'
+          #!/bin/bash
+          set -uo pipefail
+          LOG=/var/log/jobpilot-selfstop.log
+          echo "$(date -u '+%F %T UTC') self-stop requested" >> "$LOG"
+          META='http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01'
+          RESOURCE_ID=$(curl -s -H Metadata:true "$META" | sed -e 's/.*"resourceId":"\([^"]*\)".*/\1/')
+          TOKEN_JSON=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F")
+          TOKEN=$(printf '%s' "$TOKEN_JSON" | sed -e 's/.*"access_token":"\([^"]*\)".*/\1/')
+          if [ -z "$RESOURCE_ID" ] || [ -z "$TOKEN" ] || [ "$TOKEN" = "$TOKEN_JSON" ]; then
+            echo "$(date -u '+%F %T UTC') ERROR no identity token: $(printf '%s' "$TOKEN_JSON" | cut -c1-200)" >> "$LOG"
+            exit 1
+          fi
+          echo "$(date -u '+%F %T UTC') deallocating $RESOURCE_ID" >> "$LOG"
+          curl -sS -o /dev/null -w 'arm http=%{http_code}\n' -X POST \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Length: 0' \
+            "https://management.azure.com${RESOURCE_ID}/deallocate?api-version=2024-07-01" >> "$LOG" 2>&1
+          EOF
+          chmod 755 /usr/local/bin/jobpilot-selfstop.sh
+
+          cat > /etc/systemd/system/jobpilot-selfstop.service <<'EOF'
+          [Unit]
+          Description=Deallocate the JobPilot VM
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/jobpilot-selfstop.sh
+          EOF
+
+          cat > /etc/systemd/system/jobpilot-selfstop.timer <<'EOF'
+          [Unit]
+          Description=JobPilot VM self stop
+          [Timer]
+          OnCalendar=*-*-* 04:50:00 UTC
+          OnCalendar=*-*-* 05:20:00 UTC
+          OnBootSec=3h30m
+          AccuracySec=30s
+          Unit=jobpilot-selfstop.service
+          [Install]
+          WantedBy=timers.target
+          EOF
+
+          systemctl daemon-reload
+          systemctl enable --now jobpilot-selfstop.timer
+          echo "== timers =="
+          systemctl list-timers --all --no-pager | head -8
+          echo "== identity check =="
+          curl -s -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F" | grep -o '"access_token":"[^"]\{0,20\}' | cut -c1-45
+          SCRIPT
+          az vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+            --command-id RunShellScript --scripts @selfstop.sh \
             --query "value[0].message" --output tsv
