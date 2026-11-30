@@ -8,8 +8,7 @@ name: jobpilot
 #     Reach it with an SSH tunnel:
 #       ssh -i <key> -L 5678:localhost:5678 ubuntu@<server-ip>
 #     then open http://localhost:5678 on your laptop.
-#   - Oracle Cloud's default ingress allows SSH (22) and blocks everything else,
-#     so there is no firewall rule to add for n8n.
+#   - The host firewall only needs SSH (22) open; nothing else is published.
 #
 # Run from the project root. Explicitly load its .env because this compose file
 # lives in deploy/:

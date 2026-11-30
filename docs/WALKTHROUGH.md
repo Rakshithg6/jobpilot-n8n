@@ -100,7 +100,7 @@ Two supporting flows: **04** catches failures (error trigger → incidents table
 | `workflows/07-ingest-job-alerts.json` | IMAP → LinkedIn/Indeed/Naukri links | The legal way to cover those three sites |
 | `scripts/start.ps1` | Boot + wait for readiness | Removes the "is it up yet?" guesswork |
 | `scripts/import-workflows.ps1` | Loads the 5 JSONs into n8n | The JSON files are the source of truth, not the UI |
-| `scripts/reset.ps1` | Deletes both volumes | Clean slate before a demo |
+| `scripts/reset.ps1` | Deletes both volumes | Clean slate for a re-run |
 | `scripts/export-scores.ps1` | Dumps the ranking to CSV | Input for evaluation |
 | `scripts/validate-workflows.mjs` | Structural lint | Catches broken connections before import; runnable in CI |
 | `eval/evaluate.mjs` | precision@k calculator | Turns "it ranks well" into a number |
@@ -170,7 +170,7 @@ Read that as: *"if a row with this fingerprint already exists, do nothing and do
 | `Normalise jobs` | Code | detects which shape arrived, maps to 11 fields, cleans HTML, fixes mojibake, computes fingerprint, dedupes inside the batch | four APIs, one schema |
 | `Build SQL chunks` | Code | builds `INSERT … VALUES (…), (…) ON CONFLICT DO NOTHING`, 75 rows per statement | 450 rows in ~7 round trips instead of 450 |
 | `Upsert jobs` | Postgres | executes the SQL | the only node that touches the DB |
-| `Run summary` | Code | reports fetched / unique / new / duplicates | the numbers you quote in the demo |
+| `Run summary` | Code | reports fetched / unique / new / duplicates | per-run ingest metrics |
 
 Why chunk at 75: one 1.7 MB statement is unwieldy to debug; 450 tiny statements are slow. 75 is the middle.
 
@@ -222,9 +222,9 @@ result   = clamp(0, 100, sum)
 
 Order matters: **store first, send second.** If the messenger fails you still have the digest.
 
-**Visa sponsorship is a data problem, not a filter.** Adzuna publishes no sponsorship flag, and only about 1% of postings mention immigration at all — so "sponsored roles only" would return an empty list most days. Instead `jobs.visa_signal` is a **generated column** (`db/add-visa-signal.sql`): Postgres reads the ad text and stores `sponsor` (✅), `relocation` (🌍), `unknown` (❓, the normal case) or `no_sponsor` (⛔). The digest drops the ⛔ rows, ranks ✅/🌍 first and badges every line, and because the column is generated it can never drift out of sync with the job text.
+**Visa sponsorship is a data problem, not a filter.** Adzuna publishes no sponsorship flag, and only about 1% of postings mention immigration at all — so "sponsored roles only" would return an empty list most days. Instead `jobs.visa_signal` is a **generated column** (`db/init.sql`): Postgres reads the ad text and stores `sponsor` (✅), `relocation` (🌍), `unknown` (❓, the normal case) or `no_sponsor` (⛔). The digest drops the ⛔ rows, ranks ✅/🌍 first and badges every line, and because the column is generated it can never drift out of sync with the job text.
 
-**Fresher, contract and open-source roles get their own quota.** A senior full-time ad mentions more keywords, so on raw score alone those ads would take all twenty slots. Two more generated columns classify the row — `seniority` (`db/add-seniority.sql`) and `work_type` (`db/add-work-type.sql`, `contract` / `open_source` / `standard`) — and six slots are held for junior/graduate, contract and open-source roles. Internships are excluded outright. The bars follow the same logic as the visa field: 40 points for a fresher ad, 50 for contract / open-source, 55 otherwise. Every such line carries its own badge — 🌱 fresher, 📄 contract, 🐙 open source — so you can read the digest at a glance.
+**Fresher, contract and open-source roles get their own quota.** A senior full-time ad mentions more keywords, so on raw score alone those ads would take all twenty slots. Two more generated columns classify the row — `seniority` and `work_type` (`db/init.sql`, `contract` / `open_source` / `standard`) — and six slots are held for junior/graduate, contract and open-source roles. Internships are excluded outright. The bars follow the same logic as the visa field: 40 points for a fresher ad, 50 for contract / open-source, 55 otherwise. Every such line carries its own badge — 🌱 fresher, 📄 contract, 🐙 open source — so you can read the digest at a glance.
 
 ---
 

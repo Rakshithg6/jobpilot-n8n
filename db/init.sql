@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   description     TEXT,
   -- What the ad itself says about immigration: 'sponsor', 'relocation',
   -- 'no_sponsor' or 'unknown' (the common case). Generated, so it is always
-  -- in sync with the text and needs no backfill - see add-visa-signal.sql.
+  -- in sync with the text, so it needs no backfill.
   visa_signal     TEXT GENERATED ALWAYS AS (
     CASE
       WHEN lower(coalesce(title, '') || ' ' || coalesce(description, ''))

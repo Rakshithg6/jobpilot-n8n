@@ -22,7 +22,9 @@ services:
       - "5433:5432"
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    # Keep in step with deploy/docker-compose.server.yml so a workflow exported
+    # locally imports into the server without version surprises.
+    image: docker.n8n.io/n8nio/n8n:2.49.8
     restart: unless-stopped
     depends_on:
       postgres:

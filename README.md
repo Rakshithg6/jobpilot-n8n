@@ -42,7 +42,7 @@ JobPilot makes three things true:
 
 ---
 
-> **First time here?** `docs/ONE_DAY_PLAN.md` is the hour-by-hour path from clone to demo video.
+> **First time here?** `docs/WALKTHROUGH.md` explains the whole pipeline from zero, and every section maps to a file in this repo.
 
 ## Quickstart (about 10 minutes)
 
@@ -100,13 +100,18 @@ Workflow 07 works on links, not on scraping: it extracts `linkedin.com/jobs/view
 
 **Two messages, by design.** 07 sends its own short Telegram message the moment an alert lands — "New job alert from your Gmail - apply now", with the label, company and the direct link for every job newly inserted by that run. Only rows that were actually inserted are announced, so a re-delivered alert never repeats a link. The 09:00 digest (03) is separate: it scores everything, mixes sources, and ranks by region.
 
-**After re-importing 07, run `scripts\fix-imap-credential.ps1`.** The file targets a fresh install and references credential id `jobpilot-imap`; a credential you created in the UI has a different id, and publishing fails with *"Credential JobPilot IMAP no longer exists"*. The script re-points both the live workflow and its version snapshot at the real credential.
+## Deployment
 
-## Running 24/7
+A laptop that sleeps stops the pipeline: no inbox polling, no 09:00 digest, no Telegram message. The production setup is a small Azure VM that runs only for the morning window.
 
-A laptop that sleeps stops the pipeline: no inbox polling, no 09:00 digest, no Telegram message. To keep it alive, move it to a small server. The server Docker compose file is in `deploy/docker-compose.server.yml`, and `scripts/export-db.ps1` produces the dump that migrates your jobs and workflows.
+| Piece | What it does |
+| --- | --- |
+| `deploy/docker-compose.server.yml` | Postgres + n8n, n8n pinned and bound to `127.0.0.1:5678` (reached over an SSH tunnel) |
+| Azure Logic App `jobpilot-vm-starter` | Starts the VM at 06:45 IST, with a second attempt at 07:45 |
+| `/etc/systemd/system/jobpilot-selfstop.timer` | Stops the VM in the morning window using the VM's managed identity; no credentials on disk |
+| `.github/workflows/jobpilot-vm-schedule.yml` | Manual start/stop/diagnose operations and a backup schedule |
 
-Run **one** instance at a time. Two copies read the same Gmail inbox and post to the same Telegram chat, so you would receive duplicates.
+`scripts/export-db.ps1` produces the dump used to migrate jobs and workflows to the server. Run **one** instance at a time: two copies read the same Gmail inbox and post to the same Telegram chat, so you would receive duplicates.
 
 **One honest limitation:** because there is no description, a LinkedIn row maxes out lower than an Adzuna row with a full snippet. That's expected. If you want depth from those three sites, open the link — the pipeline's job is to make sure you see it.
 
@@ -246,8 +251,12 @@ Tune the weights until precision@10 is defensible, then put the number in this R
 ## Repo layout
 
 ```
-docker-compose.yml        n8n + Postgres, healthchecked, env-gated integrations
-db/init.sql               schema, indexes, funnel view, constraints
+docker-compose.yml        local stack: n8n + Postgres, healthchecked, env-gated integrations
+deploy/
+  docker-compose.server.yml  production stack: n8n pinned, bound to localhost only
+db/init.sql               the schema (single source of truth), indexes, views, constraints
+.github/workflows/
+  jobpilot-vm-schedule.yml   manual VM start/stop/diagnose + backup schedule
 workflows/
   01-ingest-jobs.json     schedule → 4 boards → normalise → dedupe → upsert
   02-score-jobs.json      unscored queue → deterministic score → gap report
@@ -259,9 +268,13 @@ workflows/
 scripts/
   start.ps1               cold boot + readiness wait
   import-workflows.ps1    import all JSON into the container
+  export-db.ps1           dump the database for the server migration
   export-scores.ps1       ranking export for evaluation
-  reset.ps1               wipe volumes and start clean before a demo
-  validate-workflows.mjs  structural lint, fails CI on broken connections
+  reset.ps1               wipe volumes and start clean
+  test-keys.ps1           check the optional API keys without printing them
+  validate-workflows.mjs  structural lint; run before importing
+docs/
+  WALKTHROUGH.md          the pipeline explained from zero, file by file
 eval/
   labels.csv              your hand labels
   evaluate.mjs            precision@k, recall@k, threshold sweep
