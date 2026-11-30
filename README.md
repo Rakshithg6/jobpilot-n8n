@@ -121,20 +121,7 @@ A laptop that sleeps stops the pipeline: no inbox polling, no 09:00 digest, no T
 
 Every row gets a `country` tag derived from its location text (`Berlin, Germany` → `de`, `London, UK` → `gb`, `Remote` → `remote`). That means "show me only German roles" is one `WHERE`, not a manual scan.
 
-Live sample from the four open boards, checked on 2026-11-13:
-
-| Region tag | Rows |
-| --- | --- |
-| `remote` | 90 |
-| unmatched (unclear location) | 89 |
-| `de` | 81 |
-| `fr` | 46 |
-| `nl` | 42 |
-| `gb` | 39 |
-| `us` | 26 |
-| `ch` | 24 |
-| `ca` | 17 |
-| **Europe total** | **235 of 461** |
+Measured region distributions are in [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
 Adzuna adds depth on top of that, because it is the only source here that can be pointed at a named country:
 
@@ -176,7 +163,7 @@ ORDER BY score DESC LIMIT 25;
 
 ---
 
-## Design decisions (the interview material)
+## Design decisions
 
 **Dedupe by fingerprint, enforced in the database.**
 `fingerprint = sha256(company | title | location)` after lowercasing, stripping legal suffixes (`Inc`, `Pvt Ltd`, `GmbH`) and punctuation. The column is `UNIQUE`, and every insert is `ON CONFLICT (fingerprint) DO NOTHING`. Consequence: the ingest workflow is **idempotent** — running it twice, or twice at once, cannot create duplicates. Dedupe in application code would have been a race condition.
@@ -198,28 +185,9 @@ Zero LLM calls in the ingest and scoring path. One call per approved application
 
 ---
 
-## Verified on this machine
+## Results
 
-Numbers from the first real run, not estimates:
-
-| Check | Result |
-| --- | --- |
-| Postings fetched from 4 boards | 457 (Arbeitnow 296, RemoteOK 98, Jobicy 50, Remotive 13) |
-| SQL statements generated | 7, 1.7 MB total, inserted in one pass |
-| Replayed the same ingest immediately | **457 → 457 rows, 0 duplicates** |
-| Scored | 457/457, average 34, **41 roles ≥ 70 (9%)** |
-| Double-encoded source text found and repaired | 3 rows, 0 remaining |
-| Workflow JSON imports | 7/7 clean, 0 structural errors |
-| Alert-email parser (synthetic alerts) | 3/3 sources extracted correctly; duplicate link collapsed; unrelated email ignored |
-| Region tagging (live sample, 2026-11-13) | 235/461 rows tagged Europe (de 81, fr 46, nl 42, gb 39, ch 24); 158 software/AI/SDE titles |
-| Adzuna multi-country builder | 10 countries × 1 term capped to 12 requests; failed country skipped, `category=it-jobs` applied |
-| Adzuna live pull (2026-11-14) | 500 results across `de,at,ch,nl,fr,gb,pl,es,it,us`; 489 Adzuna rows after fingerprint dedupe |
-| Regional digest | 20 slots: 6 held for intern/junior roles, then 6 Europe + 4 United States + 4 Remote/Global, then backfill from the best remaining; NULL-country rows are handled safely |
-| Fresher / contract / OSS slots | `seniority` (intern / junior / mid / senior) and `work_type` (contract / open_source / standard) are both generated from the text. 6 of the 20 slots are held for junior/graduate, contract and open-source roles; internships are excluded. Score bars: 40 junior, 50 contract/OSS, 55 otherwise |
-| Visa signal (`visa_signal`) | Generated column over title + description: `sponsor` / `relocation` / `no_sponsor` / `unknown`. Ads that explicitly refuse sponsorship are dropped, sponsored ones rank first, and every digest line is badged ✅ / 🌍 / ❓ |
-| Adzuna normaliser (documented response shape) | backend role scored 79, commission-only sales role scored 0 |
-
-That 9% is the point: the boards are ~90% noise, and the ranking is what turns them into twenty applications a day.
+Live measurements — ingest counts, dedupe replay, score distribution, region tagging and digest composition — are in [`docs/BENCHMARK.md`](docs/BENCHMARK.md), with dates so you can judge how stale they are. Re-run the pipeline to refresh them.
 
 ---
 
@@ -233,7 +201,7 @@ That 9% is the point: the boards are ~90% noise, and the ranking is what turns t
 node eval/evaluate.mjs
 ```
 
-Output is precision@5/10/20 and a threshold sweep. Format:
+Output is precision@5/10/20 and a threshold sweep. Example shape:
 
 ```
 Labeled jobs in ranking: 20   relevant: 9
@@ -244,7 +212,7 @@ k    precision@k   recall@k
 20   9/20 = 0.45   1.00
 ```
 
-Tune the weights until precision@10 is defensible, then put the number in this README. Being able to say *"precision@10 was 0.70 on 20 hand-labeled jobs, and I know why the false positives slipped through"* is worth more than any feature list.
+Tune the weights until precision@10 is defensible, then record the number and the labelling date in `docs/BENCHMARK.md`.
 
 ---
 
@@ -275,6 +243,7 @@ scripts/
   validate-workflows.mjs  structural lint; run before importing
 docs/
   WALKTHROUGH.md          the pipeline explained from zero, file by file
+  BENCHMARK.md            measured runs, dated
 eval/
   labels.csv              your hand labels
   evaluate.mjs            precision@k, recall@k, threshold sweep
@@ -293,7 +262,7 @@ eval/
 
 ## Known limitations
 
-- Fingerprint dedupe catches re-posts and syndication, not near-duplicates with reworded titles. Embedding similarity is the next step.
+- Fingerprint dedupe catches re-posts and syndication, not near-duplicates with reworded titles.
 - Adzuna returns a description *snippet*, not the full advert, and alert-email rows carry no description at all — both rank on title plus whatever text exists.
 - Scoring is keyword-based. It cannot read "we'll teach you the stack" as a positive.
 - Single-user design: no per-user profiles, no multi-tenant isolation.
@@ -306,8 +275,4 @@ eval/
 3. Follow-up scheduler: `applications.follow_up_on` drives a D+5 / D+10 reminder.
 4. Per-source yield metrics — which board actually produces interviews.
 
----
 
-## What this demonstrates
-
-Dockerised local infrastructure · workflow orchestration · idempotent data ingestion · schema and index design · explainable ranking · LLM grounding and prompt versioning · failure isolation · encoding repair on dirty third-party feeds · evaluation harness · env-gated optional integrations · documentation.

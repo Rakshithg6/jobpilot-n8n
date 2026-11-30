@@ -1,6 +1,4 @@
 .env
-exports/*
-!exports/.gitkeep
 eval/scores.csv
 *.log
 node_modules/

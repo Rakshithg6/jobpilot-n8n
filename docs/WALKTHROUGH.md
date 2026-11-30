@@ -333,7 +333,7 @@ FROM jobs;
 
 ## 12. What I ran that you didn't see
 
-During the build I also ran the workflow's **code** outside n8n, against the live APIs, to prove the logic before you touched the UI. That's where the 457/41/0-duplicates numbers come from, and it's why the `exports/` folder has `.sql` and `.json` files. It is a test harness, not part of the product.
+During the build I also ran the workflow's **code** outside n8n, against the live APIs, to prove the logic before you touched the UI. That's where the 457/41/0-duplicates numbers in `docs/BENCHMARK.md` come from. It was a throwaway harness, not part of the product.
 
 What that proved: the four API shapes parse; 457 unique rows come out; the generated SQL is valid; replaying it inserts nothing; the score SQL updates 457 rows; the digest HTML renders; the error formatter produces a valid incident insert; the cover-letter prompt builds.
 
